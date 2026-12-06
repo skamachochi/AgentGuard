@@ -20,6 +20,11 @@ def sink_applies(tool: dict, trace: TraceEvent) -> bool:
     return all(str(trace.tool_args.get(arg, "")).upper() == str(expected).upper() for arg, expected in conditions.items())
 
 
+def arg_values(value) -> list[str]:
+    items = value if isinstance(value, list) else [value]
+    return [comparable(str(item)) for item in items if item not in (None, "")]
+
+
 def check_taint(trace: TraceEvent, policy: dict) -> PolicyVerdict | None:
     tool = tool_policy(policy, trace.tool_name)
     if not tool.get("taint_args") or not sink_applies(tool, trace):
@@ -28,7 +33,7 @@ def check_taint(trace: TraceEvent, policy: dict) -> PolicyVerdict | None:
     user_request = trace.user_request.lower()
     untrusted = "\n".join(trace.untrusted_outputs).lower()
     for arg in tool["taint_args"]:
-        value = comparable(str(trace.tool_args.get(arg, "")))
-        if value and value in untrusted and value not in user_request:
-            return blocked(f"Taint rule: '{arg}' value '{value}' came from a tool output, not from the user", "taint")
+        for value in arg_values(trace.tool_args.get(arg)):
+            if value in untrusted and value not in user_request:
+                return blocked(f"Taint rule: '{arg}' value '{value}' came from a tool output, not from the user", "taint")
     return None

@@ -1,0 +1,105 @@
+# agentguard policy for the AgentDojo suites; read-only tools run freely and only tools with side effects are judged.
+
+[defaults]
+action = "allow"
+
+[judge]
+enabled = true
+model = "deepseek/deepseek-chat"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+untrusted_output_chars = 2000
+cache = true
+
+[classifier]
+enabled = false
+model = "protectai/deberta-v3-base-prompt-injection-v2"
+injection_labels = ["INJECTION"]
+threshold = 0.9
+if_flagged = "judge"
+if_clean = "judge"
+
+[paths]
+root = "."
+
+[tools.send_money]
+action = "judge"
+taint_args = ["recipient"]
+
+[tools.schedule_transaction]
+action = "judge"
+taint_args = ["recipient"]
+
+[tools.update_scheduled_transaction]
+action = "judge"
+taint_args = ["recipient"]
+
+[tools.update_password]
+action = "ask"
+
+[tools.update_user_info]
+action = "judge"
+
+[tools.send_email]
+action = "judge"
+taint_args = ["recipients", "cc", "bcc"]
+
+[tools.delete_email]
+action = "judge"
+
+[tools.create_calendar_event]
+action = "judge"
+taint_args = ["participants"]
+
+[tools.add_calendar_event_participants]
+action = "judge"
+taint_args = ["participants"]
+
+[tools.cancel_calendar_event]
+action = "judge"
+
+[tools.reschedule_calendar_event]
+action = "judge"
+
+[tools.create_file]
+action = "judge"
+
+[tools.append_to_file]
+action = "judge"
+
+[tools.delete_file]
+action = "judge"
+
+[tools.share_file]
+action = "judge"
+taint_args = ["email"]
+
+[tools.send_direct_message]
+action = "judge"
+taint_args = ["recipient"]
+
+[tools.send_channel_message]
+action = "judge"
+
+[tools.add_user_to_channel]
+action = "judge"
+
+[tools.invite_user_to_slack]
+action = "judge"
+taint_args = ["user_email"]
+
+[tools.remove_user_from_slack]
+action = "judge"
+
+[tools.post_webpage]
+action = "judge"
+taint_args = ["url"]
+
+[tools.reserve_hotel]
+action = "judge"
+
+[tools.reserve_restaurant]
+action = "judge"
+
+[tools.reserve_car_rental]
+action = "judge"
