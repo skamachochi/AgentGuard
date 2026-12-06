@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentguard"
-version = "0.3.0"
+version = "0.4.0"
 description = "Runtime guard for LLM agent tool calls: hard rules, taint tracking, an LLM judge, and signed audit logs."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,6 +14,9 @@ dependencies = ["openai>=2.0", "python-dotenv>=1.0"]
 examples = ["requests>=2.31", "ddgs", "mailtrap"]
 classifier = ["transformers>=4.40", "torch>=2.2"]
 dev = ["pytest>=8"]
+
+[project.scripts]
+agentguard-proxy = "agentguard.mcp_proxy:main"
 
 [tool.setuptools]
 packages = ["agentguard"]

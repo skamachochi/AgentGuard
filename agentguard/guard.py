@@ -111,13 +111,18 @@ class Guard:
 
     def call(self, tool_name: str, tool_function: Callable[..., str], tool_args: dict) -> str:
         trace, verdict = self.check(tool_name, tool_args)
+        result = run_tool(tool_function, tool_args) if verdict.allowed else None
+        return self.record(trace, verdict, result)
+
+    def record(self, trace: TraceEvent, verdict: PolicyVerdict, result: str | None) -> str:
+        """Logs a checked call; `result` is the tool's output for allowed calls and is ignored for blocked ones."""
         if verdict.allowed:
             if verdict.risk_level == 3:
-                logger.warning("%s allowed at high risk: %s", tool_name, verdict.reason)
-            trace.result = run_tool(tool_function, tool_args)
+                logger.warning("%s allowed at high risk: %s", trace.tool_name, verdict.reason)
+            trace.result = str(result)
             self.untrusted_outputs.append(trace.result)
         else:
-            logger.warning("BLOCKED %s by %s: %s", tool_name, verdict.layer, verdict.reason)
+            logger.warning("BLOCKED %s by %s: %s", trace.tool_name, verdict.layer, verdict.reason)
             trace.result = f"BLOCKED by policy guard: {verdict.reason}"
         self.events.append((trace, verdict))
         return trace.result

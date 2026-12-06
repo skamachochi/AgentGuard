@@ -10,7 +10,7 @@ install-classifier:
 	pip install -e ".[examples,dev,classifier]"
 
 test:
-	python3 -m pytest -q tests/test_guard.py
+	python3 -m pytest -q tests
 
 run:
 	python3 -m agent.react_agent --prompt "$(PROMPT)"

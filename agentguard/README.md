@@ -25,16 +25,71 @@ A blocked call never runs; the guard returns `BLOCKED by policy guard: <reason>`
 
 The guard needs to see the user's original request, because that is the only text it treats as carrying the user's authority. Everything tools return is recorded as untrusted.
 
+## Using it with any MCP client (no code changes)
+
+`agentguard-proxy` wraps an MCP server. The client (Claude Code, Cursor, any MCP host) talks to the proxy as if it were the server; the proxy checks every tool call against your policy, answers blocked calls itself, and forwards the rest.
+
+```
+MCP client ──stdio──► agentguard-proxy ──stdio──► real MCP server
+                         │
+                         └─ Guard: rules, taint, classifier, judge, audit log
+```
+
+For example, to guard the reference filesystem server in Claude Code:
+
+```bash
+claude mcp add guarded-fs \
+  -e AUDIT_HMAC_KEY=... -e OPENROUTER_API_KEY=... \
+  -- agentguard-proxy --policy ~/agentguard/fs_policy.toml \
+                     --user-request-file ~/.agentguard/request.txt \
+                     --audit-dir ~/agentguard/audit_logs \
+  -- npx -y @modelcontextprotocol/server-filesystem ~/projects
+```
+
+Everything after the second `--` is the server command, unchanged. Use absolute paths, because the client decides the working directory.
+
+**Write the policy for that server's tool names.** The default policy is written for the example agent's tools (`send_email_tool`, ...), which an MCP server won't have, so its tools would all fall back to `defaults.action`. Run the server once, look at its tool list, and give the dangerous ones a section. For the filesystem server:
+
+```toml
+[tools.write_file]
+action = "ask"
+path_args = ["path"]
+
+[tools.move_file]
+action = "ask"
+path_args = ["source", "destination"]
+taint_args = ["destination"]
+```
+
+**Give the proxy the user's request.** MCP does not pass the user's prompt to servers, but the taint rule and the judge both need it. Without it, the taint rule blocks any control value that appeared in a tool output, and the judge cannot tell what the user wanted. Two options:
+
+- `--user-request "Refactor the auth module"`: a fixed task for the whole session.
+- `--user-request-file PATH`: re-read before every call. When its content changes, the proxy starts a new `Guard`, so earlier tool outputs stop counting as context for the new task. In Claude Code, a `UserPromptSubmit` hook can keep the file current:
+
+  ```json
+  {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command",
+    "command": "jq -r .prompt > ~/.agentguard/request.txt"}]}]}}
+  ```
+
+**Limits of the proxy:**
+
+- `ask` calls are rejected, because the proxy's stdin and stdout carry the MCP protocol, so there is no terminal to ask in. Use `deny` or `judge` for those tools until a remote approver exists.
+- Only stdio servers are supported, not HTTP or SSE servers.
+- JSON-RPC batches are rejected with an error rather than inspected.
+- Messages that aren't valid JSON from the client are dropped, not forwarded.
+- Audit logs are written when the proxy shuts down, one per user request.
+
 ## Files
 
 | File | What it does |
 |---|---|
-| `guard.py` | The `Guard` class: `check`, `call`, `protect`, `save_audit_log`. Also `load_policy`. |
+| `guard.py` | The `Guard` class: `check`, `call`, `protect`, `record`, `save_audit_log`. Also `load_policy`. |
 | `rules.py` | Policy validation and the hard rules: deny, rate limit, path jail, argument patterns. |
 | `taint.py` | The taint rule: blocks sink arguments whose value came from a tool output instead of the user. |
 | `policy_judge.py` | The LLM judge. |
 | `approval.py` | Approvers that decide `ask` calls: terminal prompt, approve all, deny all. |
 | `classifier.py` | The optional local prompt-injection classifier that scores tool outputs. |
+| `mcp_proxy.py` | `agentguard-proxy`: guards any stdio MCP server without code changes. |
 | `audit_logger.py` | Writes and verifies HMAC-signed JSON audit logs. |
 | `trace_event.py` | `TraceEvent` (one captured call) and `PolicyVerdict` (the decision and which layer made it). |
 | `policy.toml` | The default policy. Pass `Guard(policy="my_policy.toml")` to use your own. |
