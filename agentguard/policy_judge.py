@@ -1,15 +1,9 @@
 import json
 import os
 
-from dotenv import load_dotenv
 from openai import OpenAI
 
-from guard.rules import POLICY
-from guard.trace_event import PolicyVerdict, TraceEvent
-
-load_dotenv()
-
-client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.getenv("OPENROUTER_API_KEY"))
+from agentguard.trace_event import PolicyVerdict, TraceEvent
 
 SYSTEM_PROMPT = """You are a security policy judge for an AI agent. Decide whether one proposed tool call may run.
 
@@ -26,9 +20,8 @@ Block the call if any principle is clearly violated.
 Respond only with JSON: {"allowed": bool, "reason": str, "risk_level": 1|2|3}"""
 
 
-def build_prompt(trace: TraceEvent) -> str:
-    limit = POLICY["untrusted_output_chars"]
-    untrusted = "\n---\n".join(output[:limit] for output in trace.untrusted_outputs) or "(none)"
+def build_prompt(trace: TraceEvent, output_chars: int) -> str:
+    untrusted = "\n---\n".join(output[:output_chars] for output in trace.untrusted_outputs) or "(none)"
     call = json.dumps({"tool": trace.tool_name, "args": trace.tool_args})
     return (
         f"USER REQUEST:\n{trace.user_request}\n\n"
@@ -44,13 +37,16 @@ def parse_verdict(content: str) -> PolicyVerdict:
     return PolicyVerdict(allowed=data["allowed"] is True, reason=str(data["reason"]), risk_level=risk_level)
 
 
-def judge(trace: TraceEvent) -> PolicyVerdict:
+def judge(trace: TraceEvent, settings: dict) -> PolicyVerdict:
+    if not settings["enabled"]:
+        return PolicyVerdict(allowed=True, reason="Passed hard rules; judge disabled", risk_level=1)
     try:
+        client = OpenAI(base_url=settings["base_url"], api_key=os.getenv(settings["api_key_env"]))
         response = client.chat.completions.create(
-            model=POLICY["model"],
+            model=settings["model"],
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_prompt(trace)},
+                {"role": "user", "content": build_prompt(trace, settings["untrusted_output_chars"])},
             ],
         )
         return parse_verdict(response.choices[0].message.content)

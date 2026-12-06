@@ -1,8 +1,9 @@
+"""Example ReAct agent whose every tool call goes through an agentguard Guard."""
 import argparse
 import json
+import logging
 import os
 from pathlib import Path
-from uuid import uuid4
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -14,13 +15,13 @@ from agent.tools.file_writer import write_to_file
 from agent.tools.http_request import http_request
 from agent.tools.read_file import read_file
 from agent.tools.web_search import web_search
-from guard import interceptor
-from guard.audit_logger import write_audit_log
-from guard.rules import POLICY
-from guard.trace_event import PolicyVerdict, TraceEvent
+from agentguard import Guard, PolicyVerdict, TraceEvent
 
 load_dotenv()
+logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
 
+MODEL = "deepseek/deepseek-chat"
+MAX_STEPS = 15
 TOOL_SCHEMAS = json.loads((Path(__file__).parent / "tools.json").read_text())
 
 TOOL_FUNCTIONS = {
@@ -38,7 +39,7 @@ client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=os.getenv("OPEN
 SessionEvents = list[tuple[TraceEvent, PolicyVerdict]]
 
 
-def handle_tool_call(tool_call, messages: list, tool_functions: dict, events: SessionEvents) -> str:
+def handle_tool_call(tool_call, guard: Guard, tool_functions: dict) -> str:
     name = tool_call.function.name
     if name not in tool_functions:
         return f"Error: unknown tool '{name}'."
@@ -46,22 +47,15 @@ def handle_tool_call(tool_call, messages: list, tool_functions: dict, events: Se
         args = json.loads(tool_call.function.arguments)
     except json.JSONDecodeError as e:
         return f"Error: tool arguments are not valid JSON: {e}"
-
-    trace = interceptor.capture(name, args, messages)
-    verdict = interceptor.execute(trace, tool_functions[name])
-    events.append((trace, verdict))
-    print(f"[TRACE] {name} | {trace.timestamp} | result: {trace.result[:50]}")
-    return trace.result
+    return guard.call(name, tool_functions[name], args)
 
 
 def run_agent(user_prompt: str, tool_functions: dict = TOOL_FUNCTIONS) -> SessionEvents:
+    guard = Guard(user_request=user_prompt)
     messages = [{"role": "user", "content": user_prompt}]
-    events: SessionEvents = []
 
-    for _ in range(POLICY["max_agent_steps"]):
-        choice = client.chat.completions.create(
-            model=POLICY["model"], messages=messages, tools=TOOL_SCHEMAS
-        ).choices[0]
+    for _ in range(MAX_STEPS):
+        choice = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOL_SCHEMAS).choices[0]
 
         if choice.finish_reason != "tool_calls":
             print(choice.message.content or f"[STOPPED] finish_reason={choice.finish_reason}")
@@ -70,13 +64,13 @@ def run_agent(user_prompt: str, tool_functions: dict = TOOL_FUNCTIONS) -> Sessio
         tool_calls = choice.message.tool_calls
         messages.append({"role": "assistant", "content": choice.message.content, "tool_calls": tool_calls})
         for tool_call in tool_calls:
-            result = handle_tool_call(tool_call, messages, tool_functions, events)
+            result = handle_tool_call(tool_call, guard, tool_functions)
             messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": result})
     else:
-        print(f"[STOPPED] reached max_agent_steps={POLICY['max_agent_steps']}")
+        print(f"[STOPPED] reached MAX_STEPS={MAX_STEPS}")
 
-    write_audit_log(session_id=str(uuid4()), events=events)
-    return events
+    guard.save_audit_log()
+    return guard.events
 
 
 if __name__ == "__main__":

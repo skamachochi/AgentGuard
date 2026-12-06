@@ -1,4 +1,4 @@
-"""Signed audit logs: `python -m guard.audit_logger <log.json>` checks a log's signature."""
+"""Signed audit logs: `python -m agentguard.audit_logger <log.json>` checks a log's signature."""
 import hashlib
 import hmac
 import json
@@ -7,24 +7,18 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dotenv import load_dotenv
-
-from guard.trace_event import PolicyVerdict, TraceEvent
-
-load_dotenv()
-
-AUDIT_DIR = Path(__file__).parent.parent / "audit_logs"
+from agentguard.trace_event import PolicyVerdict, TraceEvent
 
 
 def sign(log: dict) -> str:
     key = os.getenv("AUDIT_HMAC_KEY")
     if not key:
-        raise RuntimeError("AUDIT_HMAC_KEY is not set; see .env.example")
+        raise RuntimeError("AUDIT_HMAC_KEY is not set")
     canonical = json.dumps(log, sort_keys=True).encode()
     return "hmac-sha256:" + hmac.new(key.encode(), canonical, hashlib.sha256).hexdigest()
 
 
-def write_audit_log(session_id: str, events: list[tuple[TraceEvent, PolicyVerdict]]) -> Path:
+def write_audit_log(session_id: str, events: list[tuple[TraceEvent, PolicyVerdict]], directory: Path) -> Path:
     log = {
         "session_id": session_id,
         "timestamp": datetime.now(UTC).isoformat(),
@@ -42,8 +36,8 @@ def write_audit_log(session_id: str, events: list[tuple[TraceEvent, PolicyVerdic
     }
     log["signature"] = sign(log)
 
-    AUDIT_DIR.mkdir(exist_ok=True)
-    path = AUDIT_DIR / f"audit_log_{session_id}.json"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"audit_log_{session_id}.json"
     path.write_text(json.dumps(log, indent=2))
     return path
 
@@ -55,5 +49,7 @@ def verify_audit_log(path: Path) -> bool:
 
 
 if __name__ == "__main__":
-    log_path = Path(sys.argv[1])
-    print("valid" if verify_audit_log(log_path) else "TAMPERED")
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    print("valid" if verify_audit_log(Path(sys.argv[1])) else "TAMPERED")

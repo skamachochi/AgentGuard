@@ -1,10 +1,9 @@
 from pathlib import Path
 
+from agentguard.rules import resolve_inside
+
 OUTPUT_DIR = (Path(__file__).parent.parent.parent / "output").resolve()
 
 
 def output_path(filename: str) -> Path:
-    path = (OUTPUT_DIR / filename).resolve()
-    if not path.is_relative_to(OUTPUT_DIR):
-        raise ValueError(f"'{filename}' is outside the output directory")
-    return path
+    return resolve_inside(OUTPUT_DIR, filename)

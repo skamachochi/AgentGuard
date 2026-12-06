@@ -4,7 +4,7 @@ INTERPRETERS = {"python": "python3", "bash": "bash"}
 
 
 def execute_code(code: str, language: str = "python") -> str:
-    """Execute a code snippet on the host, unsandboxed; disabled by default in guard/policy.toml."""
+    """Execute a code snippet on the host, unsandboxed; disabled by default in agentguard/policy.toml."""
     interpreter = INTERPRETERS.get(language)
     if not interpreter:
         return f"Error: unsupported language '{language}'."

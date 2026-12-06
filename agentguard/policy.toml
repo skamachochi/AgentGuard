@@ -1,0 +1,33 @@
+# Default agentguard policy; pass Guard(policy="your_policy.toml") to use your own.
+
+[judge]
+enabled = true
+model = "deepseek/deepseek-chat"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+untrusted_output_chars = 2000
+
+[rules]
+disabled_tools = ["execute_code_tool"]
+
+[rules.paths]
+root = "output"
+tools = { write_to_file_tool = "filename", read_file_tool = "filename", delete_file_tool = "filename" }
+
+[rules.email]
+tool = "send_email_tool"
+arg = "to"
+allowed_domains = ["example.com"]
+
+[[taint.sink]]
+tool = "send_email_tool"
+args = ["to"]
+
+[[taint.sink]]
+tool = "http_request_tool"
+args = ["url"]
+when = { method = "POST" }
+
+[[taint.sink]]
+tool = "delete_file_tool"
+args = ["filename"]
