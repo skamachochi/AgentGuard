@@ -1,10 +1,13 @@
 PROMPT ?= Conduct research on the latest AI news and write it to ai_news.txt
 RUNS ?= 3
 
-.PHONY: install test run eval verify
+.PHONY: install install-classifier test run eval verify
 
 install:
 	pip install -e ".[examples,dev]"
+
+install-classifier:
+	pip install -e ".[examples,dev,classifier]"
 
 test:
 	python3 -m pytest -q tests/test_guard.py

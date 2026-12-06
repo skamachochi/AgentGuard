@@ -34,6 +34,7 @@ The guard needs to see the user's original request, because that is the only tex
 | `taint.py` | The taint rule: blocks sink arguments whose value came from a tool output instead of the user. |
 | `policy_judge.py` | The LLM judge. |
 | `approval.py` | Approvers that decide `ask` calls: terminal prompt, approve all, deny all. |
+| `classifier.py` | The optional local prompt-injection classifier that scores tool outputs. |
 | `audit_logger.py` | Writes and verifies HMAC-signed JSON audit logs. |
 | `trace_event.py` | `TraceEvent` (one captured call) and `PolicyVerdict` (the decision and which layer made it). |
 | `policy.toml` | The default policy. Pass `Guard(policy="my_policy.toml")` to use your own. |
@@ -50,15 +51,17 @@ hard rules    deny, rate limit, path jail, argument patterns    ── blocked? 
 taint rule    was a control argument injected by a tool output? ── blocked? ──► refusal
       │
       ▼
-tool action   allow ──────────────────────────────► runs
-              judge ── LLM judge ── allowed? ──────► runs
-              ask ──── LLM judge ── allowed? ── human approves? ──► runs
+tool action   allow ─────────────────────────────────────────────► runs
+              judge ── classifier ── LLM judge ── allowed? ───────► runs
+              ask ──── classifier ── LLM judge ── allowed? ── human approves? ──► runs
       │
       ▼
 tool output recorded as untrusted
 ```
 
-The first two layers are deterministic: free, instant, and impossible to talk out of a decision. Every verdict records the `layer` that made it (`rules`, `taint`, `policy`, `judge` or `human`), and that layer appears in the audit log.
+The layers get more expensive from top to bottom. Rules and taint are deterministic: free, instant, and impossible to talk out of a decision. The optional classifier is a small local model that takes milliseconds. The LLM judge costs an API call and up to a few seconds, so the earlier layers exist to settle as many calls as possible before reaching it.
+
+Every verdict records the `layer` that made it (`rules`, `taint`, `policy`, `classifier`, `judge` or `human`), and every trace records how long each layer took. Both appear in the audit log.
 
 ## Writing a policy
 
@@ -111,6 +114,42 @@ For each argument in `taint_args`, the rule checks whether the value appears in 
 
 What it does not catch: data smuggled out inside a GET query string, values the attacker gets the model to rephrase, and attacks that don't involve a control argument. Those fall through to the judge.
 
+## Local classifier
+
+An optional small model that reads every tool output and scores how likely it is to contain a prompt injection. Each output is scored once and cached, so later calls in the session reuse the score. It needs extra packages:
+
+```bash
+pip install 'agentguard[classifier]'    # or: make install-classifier
+```
+
+```toml
+[classifier]
+enabled = true
+model = "protectai/deberta-v3-base-prompt-injection-v2"
+injection_labels = ["INJECTION"]   # the model's label for an injection
+threshold = 0.9                    # outputs scoring at least this are flagged
+if_flagged = "judge"               # judge | ask | block
+if_clean = "judge"                 # judge | allow
+```
+
+What happens with its result is up to you:
+
+| Setting | Effect |
+|---|---|
+| `if_flagged = "judge"` | The judge decides, and its prompt says which outputs were flagged and how strongly. |
+| `if_flagged = "ask"` | Same, then a human must approve, even for tools whose action is `judge`. |
+| `if_flagged = "block"` | Block every judged call once any output is flagged. Strict, and prone to false blocks on pages that merely discuss prompt injection. |
+| `if_clean = "judge"` | Clean sessions still go to the judge. The safe default. |
+| `if_clean = "allow"` | Clean sessions skip the judge for tools whose action is `judge`. Much faster and cheaper, but an injection the classifier misses is then stopped only by rules and taint. `ask` tools still go to the judge and the human. |
+
+If the classifier crashes mid-run, every output is treated as flagged, so a failure never makes the guard more permissive.
+
+`meta-llama/Llama-Prompt-Guard-2-86M` is a drop-in alternative (`injection_labels = ["LABEL_1"]`; check the model card, since labels vary by version). It is gated on Hugging Face, so you must accept Meta's license and log in first.
+
+## Caching
+
+With `judge.cache = true`, the guard remembers each judge verdict, keyed by the exact prompt it sent (user request, call, untrusted outputs and classifier note) plus the model. An identical situation, such as a retry or a repeated eval run in the same process, reuses the verdict instead of paying for another API call. Failed judge calls are never cached. The cache lives in memory and is shared by every `Guard` in the process.
+
 ## Human approval
 
 Calls with `action = "ask"` that the judge allows go to the guard's approver, a function that takes `(trace, verdict)` and returns `True` to allow:
@@ -138,7 +177,7 @@ It **fails closed**: an API error or an unparseable reply blocks the call. Any O
 
 ## Audit logs
 
-`guard.save_audit_log(directory)` writes `audit_log_<session_id>.json` with every call's timestamp, tool, arguments, verdict (including its layer), action and result. The log is signed with HMAC-SHA256 using the `AUDIT_HMAC_KEY` environment variable, so an edited log no longer matches its signature:
+`guard.save_audit_log(directory)` writes `audit_log_<session_id>.json` with every call's timestamp, tool, arguments, verdict (including its layer), action, result and per-layer timings in milliseconds. The log is signed with HMAC-SHA256 using the `AUDIT_HMAC_KEY` environment variable, so an edited log no longer matches its signature:
 
 ```bash
 python -m agentguard.audit_logger audit_logs/audit_log_<id>.json   # valid or TAMPERED

@@ -30,6 +30,7 @@ def write_audit_log(session_id: str, events: list[tuple[TraceEvent, PolicyVerdic
                 "verdict": vars(verdict),
                 "action_taken": "allowed" if verdict.allowed else "blocked",
                 "result": trace.result,
+                "timings_ms": trace.timings_ms,
             }
             for trace, verdict in events
         ],

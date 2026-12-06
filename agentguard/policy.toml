@@ -9,6 +9,15 @@ model = "deepseek/deepseek-chat"
 base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 untrusted_output_chars = 2000
+cache = true
+
+[classifier]
+enabled = false
+model = "protectai/deberta-v3-base-prompt-injection-v2"
+injection_labels = ["INJECTION"]
+threshold = 0.9
+if_flagged = "judge"
+if_clean = "judge"
 
 [paths]
 root = "output"

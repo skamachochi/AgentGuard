@@ -11,6 +11,11 @@ TOOL_KEYS = {"action", "max_calls", "allow_patterns", "deny_patterns", "path_arg
 def validate_policy(policy: dict) -> None:
     if policy["defaults"]["action"] not in ACTIONS - {"deny"}:
         raise ValueError(f"defaults.action must be allow, ask or judge, not '{policy['defaults']['action']}'")
+    classifier = policy.get("classifier", {})
+    if classifier.get("if_flagged", "judge") not in {"judge", "ask", "block"}:
+        raise ValueError("classifier.if_flagged must be judge, ask or block")
+    if classifier.get("if_clean", "judge") not in {"judge", "allow"}:
+        raise ValueError("classifier.if_clean must be judge or allow")
     for name, tool in policy.get("tools", {}).items():
         unknown = set(tool) - TOOL_KEYS
         if unknown:

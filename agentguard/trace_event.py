@@ -9,6 +9,7 @@ class TraceEvent:
     user_request: str
     untrusted_outputs: list[str] = field(default_factory=list)
     result: str | None = None
+    timings_ms: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass

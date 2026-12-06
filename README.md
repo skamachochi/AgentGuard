@@ -22,6 +22,7 @@ User request
 Your agent  ── proposes a tool call ──►  Guard
                                            ├─ Hard rules   deny, rate limits, path jail, argument patterns
                                            ├─ Taint rule   was this recipient / URL / filename injected by a tool output?
+                                           ├─ Classifier   optional local model that flags injected tool outputs
                                            ├─ LLM judge    the user's request vs. the call, tool outputs marked untrusted
                                            ├─ Human        approves calls the policy marks "ask"
                                            │
@@ -34,7 +35,7 @@ Your agent  ── proposes a tool call ──►  Guard
 
 | Folder | What's in it |
 |---|---|
-| [`agentguard/`](agentguard/README.md) | The library: `Guard`, the per-tool policy, taint tracking, the judge, human approval, and audit logs. |
+| [`agentguard/`](agentguard/README.md) | The library: `Guard`, the per-tool policy, taint tracking, the local classifier, the judge, human approval, and audit logs. |
 | [`agent/`](agent/README.md) | An example ReAct agent with seven tools, guarded by `agentguard`. |
 | [`tests/`](tests/README.md) | Offline unit tests, and evals that plant attacks in mocked tool outputs. |
 
@@ -45,6 +46,7 @@ Requires Python 3.11 or newer.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 make install          # installs agentguard in editable mode, plus example and test dependencies
+                      # or: make install-classifier, to also get the optional local classifier (torch)
 cp .env.example .env
 ```
 

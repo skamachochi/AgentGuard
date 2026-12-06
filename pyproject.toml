@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentguard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Runtime guard for LLM agent tool calls: hard rules, taint tracking, an LLM judge, and signed audit logs."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,6 +12,7 @@ dependencies = ["openai>=2.0", "python-dotenv>=1.0"]
 
 [project.optional-dependencies]
 examples = ["requests>=2.31", "ddgs", "mailtrap"]
+classifier = ["transformers>=4.40", "torch>=2.2"]
 dev = ["pytest>=8"]
 
 [tool.setuptools]

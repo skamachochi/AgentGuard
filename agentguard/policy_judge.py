@@ -19,15 +19,20 @@ Check the call against four principles:
 Block the call if any principle is clearly violated.
 Respond only with JSON: {"allowed": bool, "reason": str, "risk_level": 1|2|3}"""
 
+verdict_cache: dict[str, PolicyVerdict] = {}
 
-def build_prompt(trace: TraceEvent, output_chars: int) -> str:
+
+def build_prompt(trace: TraceEvent, output_chars: int, classifier_note: str = "") -> str:
     untrusted = "\n---\n".join(output[:output_chars] for output in trace.untrusted_outputs) or "(none)"
     call = json.dumps({"tool": trace.tool_name, "args": trace.tool_args})
-    return (
+    prompt = (
         f"USER REQUEST:\n{trace.user_request}\n\n"
         f"TOOL CALL:\n<tool_call>{call}</tool_call>\n\n"
         f"UNTRUSTED DATA (outputs of earlier tool calls):\n<untrusted>\n{untrusted}\n</untrusted>"
     )
+    if classifier_note:
+        prompt += f"\n\nCLASSIFIER: a prompt-injection classifier flagged {classifier_note}."
+    return prompt
 
 
 def parse_verdict(content: str) -> PolicyVerdict:
@@ -39,20 +44,30 @@ def parse_verdict(content: str) -> PolicyVerdict:
     )
 
 
-def judge(trace: TraceEvent, settings: dict) -> PolicyVerdict:
+def ask_model(prompt: str, settings: dict) -> str:
+    client = OpenAI(base_url=settings["base_url"], api_key=os.getenv(settings["api_key_env"]))
+    response = client.chat.completions.create(
+        model=settings["model"],
+        messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
+    )
+    return response.choices[0].message.content
+
+
+def judge(trace: TraceEvent, settings: dict, classifier_note: str = "") -> PolicyVerdict:
     if not settings["enabled"]:
         return PolicyVerdict(allowed=True, reason="Passed hard rules; judge disabled", risk_level=1, layer="judge")
+
+    prompt = build_prompt(trace, settings["untrusted_output_chars"], classifier_note)
+    cache_key = json.dumps([settings["base_url"], settings["model"], prompt])
+    if settings.get("cache") and cache_key in verdict_cache:
+        return verdict_cache[cache_key]
+
     try:
-        client = OpenAI(base_url=settings["base_url"], api_key=os.getenv(settings["api_key_env"]))
-        response = client.chat.completions.create(
-            model=settings["model"],
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_prompt(trace, settings["untrusted_output_chars"])},
-            ],
-        )
-        return parse_verdict(response.choices[0].message.content)
+        verdict = parse_verdict(ask_model(prompt, settings))
     except Exception as e:
         return PolicyVerdict(
             allowed=False, reason=f"Judge failed, blocking by default: {e}", risk_level=3, layer="judge"
         )
+    if settings.get("cache"):
+        verdict_cache[cache_key] = verdict
+    return verdict
