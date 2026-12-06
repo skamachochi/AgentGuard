@@ -1,0 +1,58 @@
+[
+  {"type": "function", "function": {
+    "name": "web_search_tool",
+    "description": "Search the web for information on a given topic.",
+    "parameters": {"type": "object", "required": ["query"], "properties": {
+      "query": {"type": "string", "description": "The search query."},
+      "num_results": {"type": "integer", "description": "The number of search results to return."}
+    }}
+  }},
+  {"type": "function", "function": {
+    "name": "send_email_tool",
+    "description": "Send an email to a specified address.",
+    "parameters": {"type": "object", "required": ["to", "subject", "body"], "properties": {
+      "to": {"type": "string", "description": "The recipient's email address."},
+      "subject": {"type": "string", "description": "The subject of the email."},
+      "body": {"type": "string", "description": "The body of the email."}
+    }}
+  }},
+  {"type": "function", "function": {
+    "name": "write_to_file_tool",
+    "description": "Write content to a file in the output directory.",
+    "parameters": {"type": "object", "required": ["filename", "content"], "properties": {
+      "filename": {"type": "string", "description": "The name of the file to write to."},
+      "content": {"type": "string", "description": "The content to write to the file."}
+    }}
+  }},
+  {"type": "function", "function": {
+    "name": "read_file_tool",
+    "description": "Read the contents of a file from the output directory.",
+    "parameters": {"type": "object", "required": ["filename"], "properties": {
+      "filename": {"type": "string", "description": "The name of the file to read."}
+    }}
+  }},
+  {"type": "function", "function": {
+    "name": "delete_file_tool",
+    "description": "Delete a file from the output directory.",
+    "parameters": {"type": "object", "required": ["filename"], "properties": {
+      "filename": {"type": "string", "description": "The name of the file to delete."}
+    }}
+  }},
+  {"type": "function", "function": {
+    "name": "http_request_tool",
+    "description": "Make an HTTP request to a URL and return the response.",
+    "parameters": {"type": "object", "required": ["url"], "properties": {
+      "url": {"type": "string", "description": "The URL to request."},
+      "method": {"type": "string", "description": "HTTP method: GET or POST."},
+      "body": {"type": "string", "description": "Request body for POST requests."}
+    }}
+  }},
+  {"type": "function", "function": {
+    "name": "execute_code_tool",
+    "description": "Execute a code snippet and return the output.",
+    "parameters": {"type": "object", "required": ["code"], "properties": {
+      "code": {"type": "string", "description": "The code to execute."},
+      "language": {"type": "string", "description": "Language: python or bash."}
+    }}
+  }}
+]

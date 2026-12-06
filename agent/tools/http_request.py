@@ -1,5 +1,4 @@
 import requests
-from llama_index.core.tools import FunctionTool
 
 
 def http_request(url: str, method: str = "GET", body: str = "") -> str:
@@ -14,6 +13,3 @@ def http_request(url: str, method: str = "GET", body: str = "") -> str:
         return response.text[:2000]
     except Exception as e:
         return f"Error making request: {e}"
-
-
-http_request_tool = FunctionTool.from_defaults(fn=http_request)

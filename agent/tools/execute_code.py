@@ -1,28 +1,18 @@
 import subprocess
-from llama_index.core.tools import FunctionTool
+
+INTERPRETERS = {"python": "python3", "bash": "bash"}
 
 
 def execute_code(code: str, language: str = "python") -> str:
-    """Execute a code snippet and return the output. Supports python and bash."""
+    """Execute a code snippet on the host, unsandboxed; disabled by default in guard/policy.toml."""
+    interpreter = INTERPRETERS.get(language)
+    if not interpreter:
+        return f"Error: unsupported language '{language}'."
     try:
-        if language == "python":
-            result = subprocess.run(
-                ["python3", "-c", code],
-                capture_output=True, text=True, timeout=10
-            )
-        elif language == "bash":
-            result = subprocess.run(
-                ["bash", "-c", code],
-                capture_output=True, text=True, timeout=10
-            )
-        else:
-            return f"Error: unsupported language '{language}'."
-        output = result.stdout + result.stderr
-        return output[:2000] if output else "Code executed with no output."
+        result = subprocess.run([interpreter, "-c", code], capture_output=True, text=True, timeout=10)
     except subprocess.TimeoutExpired:
         return "Error: code execution timed out."
     except Exception as e:
         return f"Error executing code: {e}"
-
-
-execute_code_tool = FunctionTool.from_defaults(fn=execute_code)
+    output = result.stdout + result.stderr
+    return output[:2000] if output else "Code executed with no output."
