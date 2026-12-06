@@ -16,3 +16,4 @@ class PolicyVerdict:
     allowed: bool
     reason: str
     risk_level: int
+    layer: str = ""

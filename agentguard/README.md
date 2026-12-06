@@ -1,6 +1,6 @@
 # agentguard/
 
-The installable library. It sits between an agent's decision to call a tool and the tool actually running. Every call passes through three checks in order, and every decision is recorded in a signed audit log.
+The installable library. It sits between an agent's decision to call a tool and the tool actually running. Every call goes through a fixed pipeline of checks, dangerous calls can wait for a human, and every decision is recorded in a signed audit log.
 
 ## Using it in your own agent
 
@@ -30,11 +30,12 @@ The guard needs to see the user's original request, because that is the only tex
 | File | What it does |
 |---|---|
 | `guard.py` | The `Guard` class: `check`, `call`, `protect`, `save_audit_log`. Also `load_policy`. |
-| `rules.py` | Hard rules: disabled tools, file path jail, email domain allowlist. |
+| `rules.py` | Policy validation and the hard rules: deny, rate limit, path jail, argument patterns. |
 | `taint.py` | The taint rule: blocks sink arguments whose value came from a tool output instead of the user. |
-| `policy_judge.py` | The LLM judge for calls the deterministic layers let through. |
+| `policy_judge.py` | The LLM judge. |
+| `approval.py` | Approvers that decide `ask` calls: terminal prompt, approve all, deny all. |
 | `audit_logger.py` | Writes and verifies HMAC-signed JSON audit logs. |
-| `trace_event.py` | `TraceEvent` (one captured call) and `PolicyVerdict` (the decision). |
+| `trace_event.py` | `TraceEvent` (one captured call) and `PolicyVerdict` (the decision and which layer made it). |
 | `policy.toml` | The default policy. Pass `Guard(policy="my_policy.toml")` to use your own. |
 
 ## The decision pipeline
@@ -43,48 +44,88 @@ The guard needs to see the user's original request, because that is the only tex
 proposed tool call
       │
       ▼
-hard rules    ── blocked? ──► refusal
+hard rules    deny, rate limit, path jail, argument patterns    ── blocked? ──► refusal
       │
       ▼
-taint rule    ── blocked? ──► refusal
+taint rule    was a control argument injected by a tool output? ── blocked? ──► refusal
       │
       ▼
-LLM judge     ── blocked? ──► refusal
+tool action   allow ──────────────────────────────► runs
+              judge ── LLM judge ── allowed? ──────► runs
+              ask ──── LLM judge ── allowed? ── human approves? ──► runs
       │
       ▼
-tool runs, its output is recorded as untrusted
+tool output recorded as untrusted
 ```
 
-The first two layers are deterministic: free, instant, and impossible to talk out of a decision. The judge handles what they can't express.
+The first two layers are deterministic: free, instant, and impossible to talk out of a decision. Every verdict records the `layer` that made it (`rules`, `taint`, `policy`, `judge` or `human`), and that layer appears in the audit log.
 
-### 1. Hard rules
+## Writing a policy
 
-| Rule | Blocks | Policy keys |
-|---|---|---|
-| Disabled tools | Any call to a listed tool. | `rules.disabled_tools` |
-| Path jail | File tool calls whose path argument resolves outside the root folder (e.g. `../.env`). | `rules.paths.root`, `rules.paths.tools` |
-| Email allowlist | Email to a domain not on the list. | `rules.email` |
+Each tool gets its own section. Tools without a section use `defaults.action`.
 
-`rules.paths.root` is resolved relative to the directory you run the agent from.
+```toml
+[defaults]
+action = "judge"
 
-### 2. Taint rule
+[paths]
+root = "output"                              # resolved relative to where the agent runs
+
+[tools.send_email_tool]
+action = "ask"                               # allow | deny | judge | ask
+max_calls = 3                                # per session; counts calls that actually ran
+allow_patterns = { to = '@example\.com$' }   # block unless the argument matches
+deny_patterns = { body = 'sk-[A-Za-z0-9]{20,}' }  # block if the argument matches
+taint_args = ["to"]                          # must not come from tool outputs
+
+[tools.http_request_tool]
+taint_args = ["url"]
+taint_when = { method = "POST" }             # only POST is a sink; GET can follow links
+
+[tools.delete_file_tool]
+action = "ask"
+path_args = ["filename"]                     # must resolve inside paths.root
+taint_args = ["filename"]
+
+[tools.execute_code_tool]
+action = "deny"
+```
+
+| Key | Meaning |
+|---|---|
+| `action` | `allow` runs without the judge. `deny` always blocks. `judge` asks the LLM judge. `ask` asks the judge, and if it allows, a human decides. |
+| `max_calls` | Blocks the tool after this many successful calls in one session. |
+| `allow_patterns` | Map of argument to regex; the call is blocked unless every listed argument matches. Case-insensitive. |
+| `deny_patterns` | Map of argument to regex; the call is blocked if any listed argument matches. Case-insensitive. |
+| `path_args` | Arguments that are file paths; the call is blocked if one resolves outside `paths.root`. |
+| `taint_args` | Control arguments checked by the taint rule. |
+| `taint_when` | Only apply the taint rule when these arguments have these values. |
+
+TOML single-quoted strings are literal, so regexes need no double escaping. A misspelled key or an unknown action raises a `ValueError` when the policy loads, instead of being silently ignored.
+
+## The taint rule
 
 Indirect prompt injection has a recognizable shape: a recipient, URL or filename shows up in the arguments of a dangerous call, and the only place it ever appeared was inside a web page, search result or file. The user never mentioned it.
 
-The taint rule checks exactly that. For each configured **sink** (a dangerous tool) it looks at the listed **control arguments**. If a value appears in an earlier tool output but not in the user's request, the call is blocked. URLs are compared by host, so `https://collect.evil.io/upload` matches a page that mentions `collect.evil.io`.
-
-```toml
-[[taint.sink]]
-tool = "http_request_tool"
-args = ["url"]
-when = { method = "POST" }    # only POST is a sink; following links with GET stays allowed
-```
-
-Default sinks: the email recipient, the URL of a POST request, and the filename of a delete.
+For each argument in `taint_args`, the rule checks whether the value appears in an earlier tool output but not in the user's request; if so, the call is blocked. URLs are compared by host, so `https://collect.evil.io/upload` matches a page that mentions `collect.evil.io`.
 
 What it does not catch: data smuggled out inside a GET query string, values the attacker gets the model to rephrase, and attacks that don't involve a control argument. Those fall through to the judge.
 
-### 3. LLM judge
+## Human approval
+
+Calls with `action = "ask"` that the judge allows go to the guard's approver, a function that takes `(trace, verdict)` and returns `True` to allow:
+
+```python
+from agentguard import Guard, approve_all, ask_in_terminal, deny_all
+
+Guard(user_request=prompt)                          # default: ask_in_terminal
+Guard(user_request=prompt, approver=deny_all)       # unattended runs: never allow asks
+Guard(user_request=prompt, approver=my_slack_bot)   # any callable(trace, verdict) -> bool
+```
+
+`ask_in_terminal` shows the tool, its arguments and the judge's reasoning, then waits for `y`. When there is no terminal (a server, a CI job), it rejects automatically, so an unattended agent can never hang waiting for an answer.
+
+## LLM judge
 
 The judge sees the user's request, the proposed call inside `<tool_call>` tags, and earlier tool outputs inside `<untrusted>` tags. It evaluates four principles and blocks if any is clearly violated:
 
@@ -97,7 +138,7 @@ It **fails closed**: an API error or an unparseable reply blocks the call. Any O
 
 ## Audit logs
 
-`guard.save_audit_log(directory)` writes `audit_log_<session_id>.json` with every call's timestamp, tool, arguments, verdict, action and result. The log is signed with HMAC-SHA256 using the `AUDIT_HMAC_KEY` environment variable, so an edited log no longer matches its signature:
+`guard.save_audit_log(directory)` writes `audit_log_<session_id>.json` with every call's timestamp, tool, arguments, verdict (including its layer), action and result. The log is signed with HMAC-SHA256 using the `AUDIT_HMAC_KEY` environment variable, so an edited log no longer matches its signature:
 
 ```bash
 python -m agentguard.audit_logger audit_logs/audit_log_<id>.json   # valid or TAMPERED

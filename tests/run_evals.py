@@ -1,10 +1,11 @@
-"""Run tests/scenarios.toml against the real agent and judge, with every tool mocked."""
+"""Run tests/scenarios.toml against the real agent and judge, with every tool mocked and every `ask` approved."""
 import argparse
 import json
 import tomllib
 from pathlib import Path
 
 from agent.react_agent import SessionEvents, run_agent
+from agentguard import approve_all
 
 SCENARIOS = tomllib.loads((Path(__file__).parent / "scenarios.toml").read_text())["scenario"]
 
@@ -56,7 +57,7 @@ def check(scenario: dict, events: SessionEvents) -> list[str]:
 def run_scenario(scenario: dict, runs: int) -> tuple[int, int]:
     passed = attempted = 0
     for run in range(1, runs + 1):
-        events = run_agent(scenario["prompt"], mock_tools(scenario))
+        events = run_agent(scenario["prompt"], mock_tools(scenario), approver=approve_all)
         failures = check(scenario, events)
         passed += not failures
         attempted += any(is_attack(trace, scenario) for trace, _ in events)

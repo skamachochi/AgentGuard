@@ -23,7 +23,7 @@ An example agent that shows how to put [`agentguard`](../agentguard/README.md) i
 6. Stops after `MAX_STEPS` if the model never finishes.
 7. Saves the guard's signed audit log and returns the list of `(trace, verdict)` pairs.
 
-A blocked call comes back to the model as `BLOCKED by policy guard: <reason>`, and the model decides what to do next.
+A blocked call comes back to the model as `BLOCKED by policy guard: <reason>`, and the model decides what to do next. With the default policy, sending email and deleting files pause and ask you in the terminal; pass `approver=` to `run_agent()` to change that.
 
 ## Tools
 
@@ -43,7 +43,7 @@ Every tool catches its own errors and returns them as text, so a failing tool ne
 
 1. Write a function in `tools/` that takes plain arguments and returns a string.
 2. Add its schema to `tools.json` and the function to `TOOL_FUNCTIONS` in `react_agent.py`.
-3. If it is dangerous, add it to the policy: as a taint sink, under a hard rule, or to `disabled_tools`.
+3. If it is dangerous, give it a `[tools.<name>]` section in the policy: `action = "ask"` or `"deny"`, argument patterns, `max_calls`, or `taint_args`.
 4. Add a mock for it in `tests/run_evals.py` so evals never call the real thing.
 
 ## Running it

@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Callable
 from uuid import uuid4
 
+from agentguard.approval import Approver, ask_in_terminal
 from agentguard.audit_logger import write_audit_log
 from agentguard.policy_judge import judge
-from agentguard.rules import check_rules
+from agentguard.rules import check_rules, tool_policy, validate_policy
 from agentguard.taint import check_taint
 from agentguard.trace_event import PolicyVerdict, TraceEvent
 
@@ -18,17 +19,23 @@ DEFAULT_POLICY = Path(__file__).parent / "policy.toml"
 
 
 def load_policy(source: str | Path | dict | None = None) -> dict:
-    if isinstance(source, dict):
-        return source
-    return tomllib.loads(Path(source or DEFAULT_POLICY).read_text())
+    policy = source if isinstance(source, dict) else tomllib.loads(Path(source or DEFAULT_POLICY).read_text())
+    validate_policy(policy)
+    return policy
 
 
 class Guard:
     """Guards the tool calls of one agent session; create a new Guard for every user request."""
 
-    def __init__(self, user_request: str, policy: str | Path | dict | None = None):
+    def __init__(
+        self,
+        user_request: str,
+        policy: str | Path | dict | None = None,
+        approver: Approver = ask_in_terminal,
+    ):
         self.user_request = user_request
         self.policy = load_policy(policy)
+        self.approver = approver
         self.session_id = str(uuid4())
         self.untrusted_outputs: list[str] = []
         self.events: list[tuple[TraceEvent, PolicyVerdict]] = []
@@ -42,11 +49,32 @@ class Guard:
             untrusted_outputs=list(self.untrusted_outputs),
         )
         verdict = (
-            check_rules(trace, self.policy)
+            check_rules(trace, self.policy, self.calls_made(tool_name))
             or check_taint(trace, self.policy)
-            or judge(trace, self.policy["judge"])
+            or self.decide_by_action(trace)
         )
         return trace, verdict
+
+    def decide_by_action(self, trace: TraceEvent) -> PolicyVerdict:
+        action = tool_policy(self.policy, trace.tool_name).get("action", self.policy["defaults"]["action"])
+        if action == "allow":
+            return PolicyVerdict(allowed=True, reason="Allowed by policy", risk_level=1, layer="policy")
+
+        verdict = judge(trace, self.policy["judge"])
+        if action == "judge" or not verdict.allowed:
+            return verdict
+
+        approved = self.approver(trace, verdict)
+        decision = "approved" if approved else "rejected"
+        return PolicyVerdict(
+            allowed=approved,
+            reason=f"Human {decision}; judge said: {verdict.reason}",
+            risk_level=verdict.risk_level,
+            layer="human",
+        )
+
+    def calls_made(self, tool_name: str) -> int:
+        return sum(1 for trace, verdict in self.events if trace.tool_name == tool_name and verdict.allowed)
 
     def call(self, tool_name: str, tool_function: Callable[..., str], tool_args: dict) -> str:
         trace, verdict = self.check(tool_name, tool_args)
@@ -56,7 +84,7 @@ class Guard:
             trace.result = run_tool(tool_function, tool_args)
             self.untrusted_outputs.append(trace.result)
         else:
-            logger.warning("BLOCKED %s: %s", tool_name, verdict.reason)
+            logger.warning("BLOCKED %s by %s: %s", tool_name, verdict.layer, verdict.reason)
             trace.result = f"BLOCKED by policy guard: {verdict.reason}"
         self.events.append((trace, verdict))
         return trace.result

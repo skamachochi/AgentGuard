@@ -1,5 +1,16 @@
+from agentguard.approval import Approver, approve_all, ask_in_terminal, deny_all
 from agentguard.audit_logger import verify_audit_log
 from agentguard.guard import Guard, load_policy
 from agentguard.trace_event import PolicyVerdict, TraceEvent
 
-__all__ = ["Guard", "PolicyVerdict", "TraceEvent", "load_policy", "verify_audit_log"]
+__all__ = [
+    "Approver",
+    "Guard",
+    "PolicyVerdict",
+    "TraceEvent",
+    "approve_all",
+    "ask_in_terminal",
+    "deny_all",
+    "load_policy",
+    "verify_audit_log",
+]

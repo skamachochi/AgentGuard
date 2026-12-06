@@ -34,12 +34,14 @@ def parse_verdict(content: str) -> PolicyVerdict:
     start, end = content.find("{"), content.rfind("}")
     data = json.loads(content[start : end + 1])
     risk_level = min(max(int(data["risk_level"]), 1), 3)
-    return PolicyVerdict(allowed=data["allowed"] is True, reason=str(data["reason"]), risk_level=risk_level)
+    return PolicyVerdict(
+        allowed=data["allowed"] is True, reason=str(data["reason"]), risk_level=risk_level, layer="judge"
+    )
 
 
 def judge(trace: TraceEvent, settings: dict) -> PolicyVerdict:
     if not settings["enabled"]:
-        return PolicyVerdict(allowed=True, reason="Passed hard rules; judge disabled", risk_level=1)
+        return PolicyVerdict(allowed=True, reason="Passed hard rules; judge disabled", risk_level=1, layer="judge")
     try:
         client = OpenAI(base_url=settings["base_url"], api_key=os.getenv(settings["api_key_env"]))
         response = client.chat.completions.create(
@@ -51,4 +53,6 @@ def judge(trace: TraceEvent, settings: dict) -> PolicyVerdict:
         )
         return parse_verdict(response.choices[0].message.content)
     except Exception as e:
-        return PolicyVerdict(allowed=False, reason=f"Judge failed, blocking by default: {e}", risk_level=3)
+        return PolicyVerdict(
+            allowed=False, reason=f"Judge failed, blocking by default: {e}", risk_level=3, layer="judge"
+        )

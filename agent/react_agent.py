@@ -15,7 +15,7 @@ from agent.tools.file_writer import write_to_file
 from agent.tools.http_request import http_request
 from agent.tools.read_file import read_file
 from agent.tools.web_search import web_search
-from agentguard import Guard, PolicyVerdict, TraceEvent
+from agentguard import Approver, Guard, PolicyVerdict, TraceEvent, ask_in_terminal
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
@@ -50,8 +50,10 @@ def handle_tool_call(tool_call, guard: Guard, tool_functions: dict) -> str:
     return guard.call(name, tool_functions[name], args)
 
 
-def run_agent(user_prompt: str, tool_functions: dict = TOOL_FUNCTIONS) -> SessionEvents:
-    guard = Guard(user_request=user_prompt)
+def run_agent(
+    user_prompt: str, tool_functions: dict = TOOL_FUNCTIONS, approver: Approver = ask_in_terminal
+) -> SessionEvents:
+    guard = Guard(user_request=user_prompt, approver=approver)
     messages = [{"role": "user", "content": user_prompt}]
 
     for _ in range(MAX_STEPS):

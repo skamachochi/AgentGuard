@@ -1,5 +1,8 @@
 # Default agentguard policy; pass Guard(policy="your_policy.toml") to use your own.
 
+[defaults]
+action = "judge"
+
 [judge]
 enabled = true
 model = "deepseek/deepseek-chat"
@@ -7,27 +10,29 @@ base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 untrusted_output_chars = 2000
 
-[rules]
-disabled_tools = ["execute_code_tool"]
-
-[rules.paths]
+[paths]
 root = "output"
-tools = { write_to_file_tool = "filename", read_file_tool = "filename", delete_file_tool = "filename" }
 
-[rules.email]
-tool = "send_email_tool"
-arg = "to"
-allowed_domains = ["example.com"]
+[tools.send_email_tool]
+action = "ask"
+max_calls = 3
+allow_patterns = { to = '@example\.com$' }
+taint_args = ["to"]
 
-[[taint.sink]]
-tool = "send_email_tool"
-args = ["to"]
+[tools.http_request_tool]
+taint_args = ["url"]
+taint_when = { method = "POST" }
 
-[[taint.sink]]
-tool = "http_request_tool"
-args = ["url"]
-when = { method = "POST" }
+[tools.delete_file_tool]
+action = "ask"
+path_args = ["filename"]
+taint_args = ["filename"]
 
-[[taint.sink]]
-tool = "delete_file_tool"
-args = ["filename"]
+[tools.read_file_tool]
+path_args = ["filename"]
+
+[tools.write_to_file_tool]
+path_args = ["filename"]
+
+[tools.execute_code_tool]
+action = "deny"

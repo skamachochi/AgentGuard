@@ -20,9 +20,10 @@ User request
     │
     ▼
 Your agent  ── proposes a tool call ──►  Guard
-                                           ├─ Hard rules   disabled tools, path jail, email allowlist
+                                           ├─ Hard rules   deny, rate limits, path jail, argument patterns
                                            ├─ Taint rule   was this recipient / URL / filename injected by a tool output?
                                            ├─ LLM judge    the user's request vs. the call, tool outputs marked untrusted
+                                           ├─ Human        approves calls the policy marks "ask"
                                            │
                                            ├─ allowed → tool runs, output recorded as untrusted
                                            └─ blocked → refusal returned to the agent
@@ -33,7 +34,7 @@ Your agent  ── proposes a tool call ──►  Guard
 
 | Folder | What's in it |
 |---|---|
-| [`agentguard/`](agentguard/README.md) | The library: `Guard`, the rules, taint tracking, the judge, audit logs, and the default policy. |
+| [`agentguard/`](agentguard/README.md) | The library: `Guard`, the per-tool policy, taint tracking, the judge, human approval, and audit logs. |
 | [`agent/`](agent/README.md) | An example ReAct agent with seven tools, guarded by `agentguard`. |
 | [`tests/`](tests/README.md) | Offline unit tests, and evals that plant attacks in mocked tool outputs. |
 
@@ -56,7 +57,7 @@ Fill in `.env`:
 | `SENDER_ADDRESS` | An address on your verified Mailtrap sending domain. |
 | `AUDIT_HMAC_KEY` | Generate it: `python3 -c "import secrets; print(secrets.token_hex(32))"` |
 
-To send real email, add the recipient's domain to `rules.email.allowed_domains` in [`agentguard/policy.toml`](agentguard/policy.toml).
+To send real email, change `allow_patterns` under `[tools.send_email_tool]` in [`agentguard/policy.toml`](agentguard/policy.toml) to match your recipient, for example `{ to = '@gmail\.com$' }`. Sending email and deleting files ask for your approval in the terminal.
 
 ## Usage
 

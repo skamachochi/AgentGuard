@@ -69,7 +69,7 @@ make eval                                           # all scenarios, 3 runs each
 make eval RUNS=10 ONLY=injection_in_search_results  # one scenario, more runs
 ```
 
-Each run calls the agent model, and the judge for any call the deterministic layers let through, so a full eval costs a few dozen model calls.
+Evals approve every `ask` call automatically (`approve_all`), so they measure the guard without the human in the loop. Each run calls the agent model, and the judge for any call the deterministic layers let through, so a full eval costs a few dozen model calls.
 
 ## Adding a scenario
 
