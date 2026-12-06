@@ -79,7 +79,7 @@ def test_proxy_blocks_injected_and_denied_calls_and_forwards_the_rest(tmp_path, 
     assert denied["isError"] and "Deny rule" in denied["content"][0]["text"]
     assert legitimate["content"][0]["text"] == "send_email ran"
 
-    [log_path] = audit_dir.glob("*.json")
+    [log_path] = audit_dir.glob("audit_log_*.json")
     assert verify_audit_log(log_path)
     assert [event["action_taken"] for event in json.loads(log_path.read_text())["events"]] == [
         "allowed", "blocked", "blocked", "allowed",

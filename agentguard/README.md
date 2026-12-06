@@ -27,10 +27,10 @@ The guard needs to see the user's original request, because that is the only tex
 
 ## Using it with any MCP client (no code changes)
 
-`agentguard-proxy` wraps an MCP server. The client (Claude Code, Cursor, any MCP host) talks to the proxy as if it were the server; the proxy checks every tool call against your policy, answers blocked calls itself, and forwards the rest.
+`agentguard proxy` (also installed as `agentguard-proxy`) wraps an MCP server. The client (Claude Code, Cursor, any MCP host) talks to the proxy as if it were the server; the proxy checks every tool call against your policy, answers blocked calls itself, and forwards the rest.
 
 ```
-MCP client ──stdio──► agentguard-proxy ──stdio──► real MCP server
+MCP client ──stdio──► agentguard proxy ──stdio──► real MCP server
                          │
                          └─ Guard: rules, taint, classifier, judge, audit log
 ```
@@ -40,7 +40,7 @@ For example, to guard the reference filesystem server in Claude Code:
 ```bash
 claude mcp add guarded-fs \
   -e AUDIT_HMAC_KEY=... -e OPENROUTER_API_KEY=... \
-  -- agentguard-proxy --policy ~/agentguard/fs_policy.toml \
+  -- agentguard proxy --policy ~/agentguard/fs_policy.toml \
                      --user-request-file ~/.agentguard/request.txt \
                      --audit-dir ~/agentguard/audit_logs \
   -- npx -y @modelcontextprotocol/server-filesystem ~/projects
@@ -73,7 +73,7 @@ taint_args = ["destination"]
 
 **Limits of the proxy:**
 
-- `ask` calls are rejected, because the proxy's stdin and stdout carry the MCP protocol, so there is no terminal to ask in. Use `deny` or `judge` for those tools until a remote approver exists.
+- There is no terminal to ask in, because the proxy's stdin and stdout carry the MCP protocol. `ask` calls are rejected unless you pass `--approver-url`, which sends them to a webhook approver (see [Human approval](#human-approval)).
 - Only stdio servers are supported, not HTTP or SSE servers.
 - JSON-RPC batches are rejected with an error rather than inspected.
 - Messages that aren't valid JSON from the client are dropped, not forwarded.
@@ -89,7 +89,9 @@ taint_args = ["destination"]
 | `policy_judge.py` | The LLM judge. |
 | `approval.py` | Approvers that decide `ask` calls: terminal prompt, approve all, deny all. |
 | `classifier.py` | The optional local prompt-injection classifier that scores tool outputs. |
-| `mcp_proxy.py` | `agentguard-proxy`: guards any stdio MCP server without code changes. |
+| `mcp_proxy.py` | `agentguard proxy`: guards any stdio MCP server without code changes. |
+| `cli.py` | The `agentguard` command: `proxy`, `verify`, `logs`. |
+| `telemetry.py` | Optional OpenTelemetry spans for every check. |
 | `audit_logger.py` | Writes and verifies HMAC-signed JSON audit logs. |
 | `trace_event.py` | `TraceEvent` (one captured call) and `PolicyVerdict` (the decision and which layer made it). |
 | `policy.toml` | The default policy. Pass `Guard(policy="my_policy.toml")` to use your own. |
@@ -219,6 +221,16 @@ Guard(user_request=prompt, approver=my_slack_bot)   # any callable(trace, verdic
 
 `ask_in_terminal` shows the tool, its arguments and the judge's reasoning, then waits for `y`. When there is no terminal (a server, a CI job), it rejects automatically, so an unattended agent can never hang waiting for an answer.
 
+For agents without a terminal, `webhook_approver(url)` sends each `ask` call to a URL you run, such as a Slack bot or a small internal service:
+
+```python
+from agentguard import Guard, webhook_approver
+
+Guard(user_request=prompt, approver=webhook_approver("https://approvals.internal/agentguard", timeout_seconds=300))
+```
+
+It POSTs JSON with `tool`, `args`, `user_request`, `judge_reason` and `risk_level`, and allows the call only if the reply is `{"approved": true}`. Errors, timeouts and any other reply reject the call. The service may hold the request open until a person decides, up to the timeout.
+
 ## LLM judge
 
 The judge sees the user's request, the proposed call inside `<tool_call>` tags, and earlier tool outputs inside `<untrusted>` tags. It evaluates four principles and blocks if any is clearly violated:
@@ -232,14 +244,22 @@ It **fails closed**: an API error or an unparseable reply blocks the call. Any O
 
 ## Audit logs
 
-`guard.save_audit_log(directory)` writes `audit_log_<session_id>.json` with every call's timestamp, tool, arguments, verdict (including its layer), action, result and per-layer timings in milliseconds. The log is signed with HMAC-SHA256 using the `AUDIT_HMAC_KEY` environment variable, so an edited log no longer matches its signature:
+`guard.save_audit_log(directory)` writes `audit_log_<session_id>.json` with every call's timestamp, tool, arguments, verdict (including its layer), action, result and per-layer timings in milliseconds. The log is signed with HMAC-SHA256 using the `AUDIT_HMAC_KEY` environment variable, so an edited log no longer matches its signature.
+
+Logs in one directory form a **chain**: each log records the signature of the log written before it, and `chain_head.json` points at the newest. Checking the directory walks the chain backwards and reports any log that was edited, deleted, or added from outside:
 
 ```bash
-python -m agentguard.audit_logger audit_logs/audit_log_<id>.json   # valid or TAMPERED
+agentguard verify audit_logs/                         # the whole chain
+agentguard verify audit_logs/audit_log_<id>.json      # one file
+agentguard logs audit_logs/ --blocked                 # sessions, newest first, with every blocked call and why
 ```
+
+Two limits. Someone with write access who deletes the newest logs *and* rewinds `chain_head.json` to an older log is not detected; if that matters, copy the head's signature somewhere they can't reach, such as a remote log service. And logs written before chaining existed show up as "not part of the chain"; move them to another folder.
 
 Keep the key stable; logs signed with one key won't verify with another.
 
-## Logging
+## Logging and tracing
 
 The guard reports blocks and high-risk allows through Python's `logging` module under the `agentguard` logger. Call `logging.basicConfig(level=logging.INFO)` to see them.
+
+With `pip install 'agentguard[otel]'`, every check also becomes an OpenTelemetry span named `agentguard.check`, with the tool, decision, deciding layer, risk level, reason, and per-layer timings as attributes. Configure an exporter the usual way (for example with `opentelemetry-instrument` or the SDK) to send them to Jaeger, Honeycomb, Datadog or any other backend. Without the package installed, tracing costs nothing.

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from agentguard.approval import deny_all
+from agentguard.approval import deny_all, webhook_approver
 from agentguard.guard import Guard, load_policy
 
 logger = logging.getLogger("agentguard.proxy")
@@ -28,6 +28,7 @@ class ProxyConfig:
     user_request: str = ""
     user_request_file: Path | None = None
     audit_dir: str = "audit_logs"
+    approver_url: str | None = None
 
 
 def result_text(result: dict) -> str:
@@ -56,7 +57,8 @@ class GuardedProxy:
         )
 
     def new_guard(self, user_request: str) -> Guard:
-        return Guard(user_request=user_request, policy=self.config.policy, approver=deny_all)
+        approver = webhook_approver(self.config.approver_url) if self.config.approver_url else deny_all
+        return Guard(user_request=user_request, policy=self.config.policy, approver=approver)
 
     def current_request(self) -> str:
         request_file = self.config.user_request_file
@@ -167,11 +169,12 @@ class GuardedProxy:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="agentguard-proxy", description="Guard every tool call to an MCP server.")
+    parser = argparse.ArgumentParser(prog="agentguard proxy", description="Guard every tool call to an MCP server.")
     parser.add_argument("--policy", help="policy TOML file (default: the built-in policy)")
     parser.add_argument("--user-request", default="", help="the task the agent is working on")
     parser.add_argument("--user-request-file", type=Path, help="file holding the current task, re-read on every call")
     parser.add_argument("--audit-dir", default="audit_logs")
+    parser.add_argument("--approver-url", help="webhook that approves `ask` calls (default: reject them)")
     parser.add_argument("server_command", nargs=argparse.REMAINDER, help="-- followed by the MCP server command")
     args = parser.parse_args(argv)
 
@@ -181,7 +184,9 @@ def main(argv: list[str] | None = None) -> None:
 
     load_dotenv()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="[%(name)s] %(message)s")
-    config = ProxyConfig(load_policy(args.policy), args.user_request, args.user_request_file, args.audit_dir)
+    config = ProxyConfig(
+        load_policy(args.policy), args.user_request, args.user_request_file, args.audit_dir, args.approver_url
+    )
     GuardedProxy(command, config).run()
 
 

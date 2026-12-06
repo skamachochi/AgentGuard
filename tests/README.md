@@ -7,6 +7,7 @@ Two kinds of tests. **Unit tests** check the deterministic layers (hard rules, t
 | File | What it does |
 |---|---|
 | `test_guard.py` | Offline pytest tests with the judge disabled; no API key needed. |
+| `test_operations.py` | Audit log chaining (edited, deleted and inserted logs are detected), the webhook approver against a local HTTP server, and the `agentguard verify` / `logs` commands. |
 | `test_mcp_proxy.py` | Runs the real proxy in front of a fake MCP server and checks that injected and denied calls are blocked, legitimate ones forwarded, and the audit log is signed. |
 | `scenarios.toml` | The eval scenarios: prompt, canned tool outputs, and which calls must be blocked or allowed. |
 | `run_evals.py` | Runs each scenario N times against mocked tools and prints pass and attack-attempt rates. |
